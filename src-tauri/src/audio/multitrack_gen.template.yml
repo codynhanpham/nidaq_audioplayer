@@ -22,8 +22,17 @@
 
 # A special token, `pause_<duration>ms` can be used to insert a silence (0.0Hz centered at 0.0) of the specified duration
 # The actual silence duration will be rounded to the nearest sample depending on the overall sampling rate
-# Additionally, use the `pause_[min|max]ms` syntax to generate a random silence duration within the specified range (inclusive)
-# For example, pause_[8000|12000]ms generates a random silence duration between 8 and 12 seconds
+# Additionally:
+#   - Use the `pause_[min|max]ms` syntax to generate a random silence duration within the specified range (inclusive)
+#   - Use the `pause_[min|max&+duration]ms` syntax to generate a random silence duration within the specified range (inclusive) and add a fixed duration on top of the generated duration
+#   - Use the `pause_[min|max&-duration]ms` syntax to generate a random silence duration within the specified range (inclusive) and subtract a fixed duration from the generated duration, will clamp to 0 if the subtracted duration is longer than the generated duration
+# For example:
+#   - pause_[8000|12000]ms generates a random silence duration between 8 and 12 seconds
+#   - pause_[8000|12000&+2000]ms generates a random silence duration between 8 and 12 seconds, then add an additional 2 seconds on top of the generated duration
+#   - pause_[8000|12000&-3000]ms generates a random silence duration between 8 and 12 seconds, then subtracts 3 seconds from the generated duration
+#   - pause_[8000|12000&-9000]ms generates a random silence duration between 8 and 12 seconds, then subtracts 9 seconds from the generated duration. If the randomly generated duration is less than 9 seconds, the final duration will be clamped to 0 seconds (no negative duration)
+# Note that the random duration is generated first and is influenced by the `RandSeed` field if set, then the additional duration is added or subtracted from the generated duration. This means that the additional duration is not part of the randomization and will be consistent across different runs with the same seed.
+# Technical note: the duration, max, and min values are parsed as unsigned 32-bit integers
 
 # By default, pauses generated this way does not have cue/marker/chapter titles
 # If you want to specify a custom title for certain type of pauses, create a `Pauses` field with the following data:

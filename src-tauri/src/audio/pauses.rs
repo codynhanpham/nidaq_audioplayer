@@ -9,7 +9,52 @@ pub struct PauseData {
 }
 
 fn random_uint_in_range(min: u32, max: u32, rand_generator: &mut StdRng) -> u32 {
-    rand_generator.random_range(min..=max)
+    let (lo, hi) = if min <= max { (min, max) } else { (max, min) };
+    rand_generator.random_range(lo..=hi)
+}
+
+/// Parse expressions like:
+/// - 1000
+/// - [8000|12000]
+/// - [8000|12000&+2000]
+/// - [8000|12000&-3000]
+fn parse_duration_expr(duration_expr: &str, rand_generator: &mut StdRng) -> u32 {
+    let expr = duration_expr.trim();
+
+    // Simple fixed duration: 1000
+    if !expr.starts_with('[') || !expr.ends_with(']') {
+        return expr.parse::<u32>().unwrap_or(0);
+    }
+
+    // Bracketed form: [min|max] or [min|max&+d] or [min|max&-d]
+    let inner = &expr[1..expr.len() - 1];
+
+    let (range_part, adjust_part) = match inner.split_once('&') {
+        Some((range, adjust)) => (range.trim(), Some(adjust.trim())),
+        None => (inner.trim(), None),
+    };
+
+    let (min, max) = match range_part.split_once('|') {
+        Some((min_s, max_s)) => (
+            min_s.trim().parse::<u32>().unwrap_or(0),
+            max_s.trim().parse::<u32>().unwrap_or(0),
+        ),
+        None => return 0,
+    };
+
+    let base = random_uint_in_range(min, max, rand_generator);
+
+    match adjust_part {
+        Some(adjust) if adjust.starts_with('+') => {
+            let delta = adjust[1..].trim().parse::<u32>().unwrap_or(0);
+            base.saturating_add(delta)
+        }
+        Some(adjust) if adjust.starts_with('-') => {
+            let delta = adjust[1..].trim().parse::<u32>().unwrap_or(0);
+            base.saturating_sub(delta)
+        }
+        _ => base,
+    }
 }
 
 /// Parses a pause signature string and returns the duration in milliseconds and an optional title
@@ -21,45 +66,25 @@ fn parse_pause_signature(signature: &str, rand_generator: &mut StdRng) -> (u32, 
     }
     let signature = &signature[6..]; // Remove "pause_"
 
-    // Either:
-    // <duration>ms
-    // <duration>ms | Title
-    // [<min>|<max>]ms
-    // [<min>|<max>]ms | Title
+    // Any combo of pause duration signatures can be followed by an optional title, separated by "ms". For example:
+    // - pause_1000ms|Intro
+    // - pause_[8000|12000]ms|Break
+    // - pause_[8000|12000&+2000]ms|Break with extension
+    // - pause_[8000|12000&-3000]ms|Break with shortening
 
-    // Split by ms and determine the Title
-    let parts: Vec<&str> = signature.split("ms").collect();
-    let mut title = parts.get(1).map(|s| s.trim().to_string());
-    // Keep duration as string for now before parsing
-    let duration = parts.get(0).map(|s| s.trim().to_string());
-
-    if title.is_some() {
-        // Trim and Remove possible leading "| "
-        title = title
-            .unwrap()
+    // Split at first "ms" so title can contain "ms" safely.
+    let (duration_expr, title) = if let Some((left, right)) = signature.split_once("ms") {
+        let parsed_title = right
             .trim()
             .strip_prefix('|')
-            .map(|s| s.trim().to_string());
-    }
-
-    if duration.is_none() {
-        return (0, title);
-    }
-
-    let duration = duration.unwrap();
-    // Duration can either be a single value or a range
-    let duration = if duration.contains('|') {
-        // Remove potential start [ and end ]
-        let duration = duration.trim().strip_prefix('[').unwrap_or(&duration);
-        let duration = duration.strip_suffix(']').unwrap_or(&duration);
-        let parts: Vec<&str> = duration.split('|').collect();
-        let min = parts.get(0).and_then(|s| s.parse().ok()).unwrap_or(0);
-        let max = parts.get(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-        random_uint_in_range(min, max, rand_generator)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        (left.trim(), parsed_title)
     } else {
-        let duration = duration.trim();
-        duration.parse::<u32>().unwrap_or(0)
+        (signature.trim(), None)
     };
+
+    let duration = parse_duration_expr(duration_expr, rand_generator);
 
     (duration, title)
 }
